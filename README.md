@@ -1,1 +1,2 @@
 # EduCollection
+EduCollection is a modern platform designed to help teachers organize, manage, and access educational resources in one place. Save websites, AI tools, robotics platforms, coding resources, videos, and learning materials with images, descriptions, and categories, making it easy to prepare engaging lessons and share valuable resources with students.
