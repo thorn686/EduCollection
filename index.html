@@ -1281,29 +1281,29 @@ kbd {
 
 <!-- Scripts -->
 <script>
-
-/* === storage.js === */
-/**
- * storage.js — Local Storage management for Teaching Resource Hub
- */
-
+/* === FIXED: storage.js === */
 const STORAGE_KEY = 'teaching_resource_hub_v1';
 
 const Storage = {
-  /** Load all resources from localStorage */
   getAll() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      // Ensure data is an array
+      return Array.isArray(data) ? data : [];
     } catch (e) {
       console.error('Storage read error:', e);
       return [];
     }
   },
 
-  /** Save full array to localStorage */
   saveAll(resources) {
     try {
+      if (!Array.isArray(resources)) {
+        console.error('saveAll: resources must be an array');
+        return false;
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(resources));
       return true;
     } catch (e) {
@@ -1312,32 +1312,50 @@ const Storage = {
     }
   },
 
-  /** Add a new resource */
   add(resource) {
     const resources = this.getAll();
     const now = new Date().toISOString();
+    // Better ID generation with fallback
+    let newId;
+    try {
+      newId = crypto.randomUUID ? crypto.randomUUID() : 
+        Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+    } catch (e) {
+      newId = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+    }
+    
     const newResource = {
-      id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2),
-      ...resource,
+      id: newId,
+      title: resource.title || '',
+      description: resource.description || '',
+      link: resource.link || '',
+      category: resource.category || '',
+      notes: resource.notes || '',
+      image: resource.image || '',
+      favorite: resource.favorite || false,
       createdAt: now,
       updatedAt: now,
     };
+    
     resources.unshift(newResource);
-    this.saveAll(resources);
-    return newResource;
+    const saved = this.saveAll(resources);
+    return saved ? newResource : null;
   },
 
-  /** Update an existing resource by id */
   update(id, updates) {
     const resources = this.getAll();
     const idx = resources.findIndex(r => r.id === id);
     if (idx === -1) return null;
-    resources[idx] = { ...resources[idx], ...updates, updatedAt: new Date().toISOString() };
+    
+    resources[idx] = { 
+      ...resources[idx], 
+      ...updates, 
+      updatedAt: new Date().toISOString() 
+    };
     this.saveAll(resources);
     return resources[idx];
   },
 
-  /** Delete a resource by id */
   delete(id) {
     const resources = this.getAll();
     const filtered = resources.filter(r => r.id !== id);
@@ -1345,7 +1363,6 @@ const Storage = {
     return filtered;
   },
 
-  /** Toggle favorite */
   toggleFavorite(id) {
     const resources = this.getAll();
     const resource = resources.find(r => r.id === id);
@@ -1353,30 +1370,36 @@ const Storage = {
     return this.update(id, { favorite: !resource.favorite });
   },
 
-  /** Get unique categories */
   getCategories() {
     const resources = this.getAll();
     const cats = [...new Set(resources.map(r => r.category).filter(Boolean))];
     return cats.sort();
   },
 
-  /** Export to JSON string */
   export() {
     return JSON.stringify(this.getAll(), null, 2);
   },
 
-  /** Import from JSON string */
   import(jsonString) {
     try {
       const data = JSON.parse(jsonString);
-      if (!Array.isArray(data)) throw new Error('Invalid format');
-      // Merge: avoid duplicates by id
+      if (!Array.isArray(data)) throw new Error('Invalid format: must be an array');
+      
       const existing = this.getAll();
       const existingIds = new Set(existing.map(r => r.id));
       const newItems = data.filter(r => r.id && !existingIds.has(r.id));
-      const merged = [...existing, ...newItems];
+      
+      // Add timestamps if missing
+      const now = new Date().toISOString();
+      const itemsToAdd = newItems.map(item => ({
+        ...item,
+        createdAt: item.createdAt || now,
+        updatedAt: item.updatedAt || now,
+      }));
+      
+      const merged = [...existing, ...itemsToAdd];
       this.saveAll(merged);
-      return { success: true, added: newItems.length };
+      return { success: true, added: itemsToAdd.length };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -1385,27 +1408,23 @@ const Storage = {
 
 window.Storage = Storage;
 
-/* === ui.js === */
-/**
- * ui.js — Toast notifications, category badges, image loading, helpers
- */
-
+/* === FIXED: ui.js === */
 /* ── Category color map ── */
 const CATEGORY_COLORS = {
-  'ai':          'cat-ai',
-  'robotics':    'cat-robotics',
-  'scratch':     'cat-scratch',
-  'coding':      'cat-coding',
+  'ai': 'cat-ai',
+  'robotics': 'cat-robotics',
+  'scratch': 'cat-scratch',
+  'coding': 'cat-coding',
   'programming': 'cat-coding',
-  'python':      'cat-python',
+  'python': 'cat-python',
   'web development': 'cat-web',
-  'web':         'cat-web',
-  'math':        'cat-math',
-  'science':     'cat-science',
+  'web': 'cat-web',
+  'math': 'cat-math',
+  'science': 'cat-science',
   'engineering': 'cat-engineering',
-  'videos':      'cat-videos',
-  'games':       'cat-games',
-  'other':       'cat-other',
+  'videos': 'cat-videos',
+  'games': 'cat-games',
+  'other': 'cat-other',
 };
 
 const CATEGORY_ICONS = {
@@ -1417,18 +1436,24 @@ const CATEGORY_ICONS = {
 
 function getCategoryClass(category) {
   if (!category) return 'cat-other';
-  return CATEGORY_COLORS[category.toLowerCase()] || 'cat-other';
+  const lower = category.toLowerCase();
+  return CATEGORY_COLORS[lower] || 'cat-other';
 }
 
 function getCategoryIcon(category) {
   if (!category) return '📚';
-  return CATEGORY_ICONS[category.toLowerCase()] || '📁';
+  const lower = category.toLowerCase();
+  return CATEGORY_ICONS[lower] || '📁';
 }
 
 function formatDate(isoString) {
   if (!isoString) return '';
-  const d = new Date(isoString);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  try {
+    const d = new Date(isoString);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch (e) {
+    return '';
+  }
 }
 
 /* ── Toast Notifications ── */
@@ -1468,7 +1493,8 @@ function lazyLoadImage(img) {
     img.classList.add('loaded');
   };
   temp.onerror = () => {
-    img.closest('.card-image-wrap')?.querySelector('.card-image-placeholder')?.classList.remove('hidden');
+    const placeholder = img.closest('.card-image-wrap')?.querySelector('.card-image-placeholder');
+    if (placeholder) placeholder.style.display = 'flex';
     img.style.display = 'none';
   };
   temp.src = src;
@@ -1500,7 +1526,7 @@ function buildCard(resource) {
   let imageHTML = '';
   if (resource.image) {
     imageHTML = `
-      <img class="card-image" data-src="${resource.image}" alt="${resource.title}" loading="lazy" />
+      <img class="card-image" data-src="${resource.image}" alt="${resource.title || 'Resource'}" loading="lazy" />
     `;
   } else {
     imageHTML = `
@@ -1526,7 +1552,7 @@ function buildCard(resource) {
         <span class="category-badge ${catClass}">${catIcon} ${resource.category || 'Other'}</span>
         <span class="card-date">${date}</span>
       </div>
-      <h3 class="card-title" title="${resource.title}">${resource.title}</h3>
+      <h3 class="card-title" title="${resource.title || ''}">${resource.title || 'Untitled'}</h3>
       <p class="card-desc">${resource.description || ''}</p>
       <div class="card-actions">
         <a class="card-btn visit" href="${resource.link || '#'}" target="_blank" rel="noopener" data-action="visit">
@@ -1551,7 +1577,10 @@ function buildCard(resource) {
 
   // Lazy load if image present
   if (resource.image) {
-    requestAnimationFrame(() => lazyLoadImage(card.querySelector('.card-image')));
+    requestAnimationFrame(() => {
+      const img = card.querySelector('.card-image');
+      if (img) lazyLoadImage(img);
+    });
   }
 
   return card;
@@ -1563,8 +1592,12 @@ function updateStats(resources) {
   const favorites = resources.filter(r => r.favorite).length;
   const categories = new Set(resources.map(r => r.category).filter(Boolean)).size;
   const recent    = resources.filter(r => {
-    const d = new Date(r.createdAt);
-    return (Date.now() - d.getTime()) < 7 * 24 * 60 * 60 * 1000;
+    try {
+      const d = new Date(r.createdAt);
+      return (Date.now() - d.getTime()) < 7 * 24 * 60 * 60 * 1000;
+    } catch (e) {
+      return false;
+    }
   }).length;
 
   document.getElementById('stat-total').textContent    = total;
@@ -1594,28 +1627,35 @@ function addRipple(btn) {
   });
 }
 
-window.UI = { getCategoryClass, getCategoryIcon, formatDate, Toast, buildCard, updateStats, initLazyLoad, addRipple };
+window.UI = { 
+  getCategoryClass, 
+  getCategoryIcon, 
+  formatDate, 
+  Toast, 
+  buildCard, 
+  updateStats, 
+  initLazyLoad, 
+  addRipple 
+};
 
-/* === search.js === */
-/**
- * search.js — Search, filter, and sort logic
- */
-
+/* === FIXED: search.js === */
 const Search = (() => {
   let query    = '';
   let category = 'all';
   let sort     = 'newest';
 
-  function setQuery(q)  { query    = q.toLowerCase().trim(); }
-  function setCategory(c){ category = c; }
-  function setSort(s)   { sort     = s; }
+  function setQuery(q)  { query    = q ? q.toLowerCase().trim() : ''; }
+  function setCategory(c){ category = c || 'all'; }
+  function setSort(s)   { sort     = s || 'newest'; }
 
   function filter(resources) {
+    if (!Array.isArray(resources)) return [];
+    
     let results = [...resources];
 
     // Category filter
     if (category && category !== 'all') {
-      results = results.filter(r => r.category === category);
+      results = results.filter(r => (r.category || '').toLowerCase() === category.toLowerCase());
     }
 
     // Text search
@@ -1632,10 +1672,22 @@ const Search = (() => {
     // Sort
     switch (sort) {
       case 'newest':
-        results.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+        results.sort((a,b) => {
+          try {
+            return new Date(b.createdAt) - new Date(a.createdAt);
+          } catch (e) {
+            return 0;
+          }
+        });
         break;
       case 'oldest':
-        results.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+        results.sort((a,b) => {
+          try {
+            return new Date(a.createdAt) - new Date(b.createdAt);
+          } catch (e) {
+            return 0;
+          }
+        });
         break;
       case 'alpha':
         results.sort((a,b) => (a.title || '').localeCompare(b.title || ''));
@@ -1646,6 +1698,15 @@ const Search = (() => {
       case 'category':
         results.sort((a,b) => (a.category || '').localeCompare(b.category || ''));
         break;
+      default:
+        // newest as default
+        results.sort((a,b) => {
+          try {
+            return new Date(b.createdAt) - new Date(a.createdAt);
+          } catch (e) {
+            return 0;
+          }
+        });
     }
 
     return results;
@@ -1658,11 +1719,7 @@ const Search = (() => {
 
 window.Search = Search;
 
-/* === importExport.js === */
-/**
- * importExport.js — JSON import and export
- */
-
+/* === FIXED: importExport.js === */
 const ImportExport = (() => {
   function exportData() {
     const json = Storage.export();
@@ -1689,7 +1746,9 @@ const ImportExport = (() => {
       reader.onload = (ev) => {
         const result = Storage.import(ev.target.result);
         if (result.success) {
-          window.App.renderResources();
+          if (typeof App !== 'undefined' && App.renderResources) {
+            App.renderResources();
+          }
           UI.Toast.success(`Imported ${result.added} new resource${result.added !== 1 ? 's' : ''}!`);
         } else {
           UI.Toast.error('Import failed: ' + result.error);
@@ -1705,14 +1764,10 @@ const ImportExport = (() => {
 
 window.ImportExport = ImportExport;
 
-/* === modal.js === */
-/**
- * modal.js — Add / Edit resource modal
- */
-
+/* === FIXED: modal.js === */
 const Modal = (() => {
   let currentEditId = null;
-  let imgTabMode = 'upload'; // 'upload' | 'url'
+  let imgTabMode = 'upload';
   let currentImageData = null;
   let isFavorite = false;
 
@@ -1788,11 +1843,9 @@ const Modal = (() => {
   function refreshCategoryList() {
     const cats = Storage.getCategories();
     const list = document.getElementById('category-options');
-    list.innerHTML = [
-      'AI','Robotics','Scratch','Coding','Python','Web Development',
-      'Math','Science','Engineering','Videos','Games','Other',
-      ...cats
-    ].filter((v,i,a) => a.indexOf(v) === i).map(c => `<option value="${c}">`).join('');
+    const defaultCats = ['AI','Robotics','Scratch','Coding','Python','Web Development','Math','Science','Engineering','Videos','Games','Other'];
+    const allCats = [...new Set([...defaultCats, ...cats])];
+    list.innerHTML = allCats.map(c => `<option value="${c}">`).join('');
   }
 
   function getImageData() {
@@ -1820,7 +1873,7 @@ const Modal = (() => {
     const cat  = catInput.value.trim();
 
     if (!name || !desc || !link || !cat) {
-      Toast.error('Please fill in all required fields.');
+      UI.Toast.error('Please fill in all required fields.');
       return null;
     }
 
@@ -1851,7 +1904,7 @@ const Modal = (() => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      Toast.error('Image must be under 5MB.');
+      UI.Toast.error('Image must be under 5MB.');
       return;
     }
     const reader = new FileReader();
@@ -1896,16 +1949,26 @@ const Modal = (() => {
     const data = getFormData();
     if (!data) return;
 
+    let result;
     if (currentEditId) {
-      const updated = Storage.update(currentEditId, data);
-      if (updated) {
-        window.App.renderResources();
-        Toast.success('Resource updated!');
+      result = Storage.update(currentEditId, data);
+      if (result) {
+        if (typeof App !== 'undefined' && App.renderResources) {
+          App.renderResources();
+        }
+        UI.Toast.success('Resource updated!');
       }
     } else {
-      Storage.add(data);
-      window.App.renderResources();
-      Toast.success('Resource saved!');
+      result = Storage.add(data);
+      if (result) {
+        if (typeof App !== 'undefined' && App.renderResources) {
+          App.renderResources();
+        }
+        UI.Toast.success('Resource saved!');
+      } else {
+        UI.Toast.error('Failed to save resource.');
+        return;
+      }
     }
     close();
   });
@@ -1918,11 +1981,7 @@ const Modal = (() => {
 
 window.Modal = Modal;
 
-/* === app.js === */
-/**
- * app.js — Main application controller
- */
-
+/* === FIXED: app.js === */
 const App = (() => {
   let isListView = false;
   let pendingDeleteId = null;
@@ -1959,12 +2018,13 @@ const App = (() => {
       grid.style.display = '';
       filtered.forEach((resource, i) => {
         const card = UI.buildCard(resource);
-        card.style.animationDelay = `${i * 0.025}s`;
+        card.style.animationDelay = `${Math.min(i * 0.025, 0.3)}s`;
         grid.appendChild(card);
       });
     }
 
     updateViewToggle();
+    UI.initLazyLoad();
   }
 
   /* ── Category chips ── */
@@ -2044,11 +2104,20 @@ const App = (() => {
               ta.value = resource.link;
               document.body.appendChild(ta);
               ta.select();
-              document.execCommand('copy');
+              try {
+                document.execCommand('copy');
+              } catch (err) {
+                // ignore
+              }
               ta.remove();
               UI.Toast.success('Link copied!');
             });
         }
+        break;
+      }
+
+      case 'visit': {
+        // handled by the <a> tag
         break;
       }
     }
@@ -2100,7 +2169,6 @@ const App = (() => {
   viewToggle.addEventListener('click', () => {
     isListView = !isListView;
     updateViewToggle();
-    // Re-render grid class
     grid.classList.toggle('list-view', isListView);
   });
 
@@ -2141,16 +2209,22 @@ const App = (() => {
       if (e.key === 'f') { e.preventDefault(); searchInput.focus(); }
     }
     if (e.key === 'Escape') {
-      if (document.getElementById('modal-overlay').classList.contains('open')) Modal.close();
-      if (document.getElementById('confirm-overlay').classList.contains('open')) closeConfirm();
+      if (document.getElementById('modal-overlay').classList.contains('open')) {
+        Modal.close();
+      }
+      if (document.getElementById('confirm-overlay').classList.contains('open')) {
+        closeConfirm();
+      }
     }
   });
 
   /* ── Init ── */
   function init() {
-    // Seed sample data on first load
     const existing = Storage.getAll();
+    console.log('Initial resources count:', existing.length);
+    
     if (existing.length === 0) {
+      console.log('Seeding sample data...');
       const samples = [
         {
           title: 'Scratch – Imagine, Program, Share',
@@ -2207,18 +2281,32 @@ const App = (() => {
           notes: 'Great for demonstrating AI concepts visually'
         },
       ];
-      samples.forEach(s => Storage.add(s));
+      
+      samples.forEach((s, index) => {
+        const result = Storage.add(s);
+        console.log(`Added sample ${index + 1}:`, result ? 'success' : 'failed');
+      });
+      
+      console.log('Seeded! New count:', Storage.getAll().length);
+    } else {
+      console.log('Using existing data, count:', existing.length);
     }
 
     renderResources();
+    console.log('App initialized!');
   }
 
   return { renderResources, init };
 })();
 
 window.App = App;
-document.addEventListener('DOMContentLoaded', () => App.init());
 
+// Initialize when DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => App.init());
+} else {
+  App.init();
+}
 </script>
 
 </body>
